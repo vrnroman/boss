@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// One on-screen window, as the window server lists them (front to back).
 public struct ScreenWindow: Equatable, Sendable {
@@ -35,5 +36,32 @@ public enum WindowFront {
     /// Hidden, or covered by another app: bring it forward. Fully visible: hide it.
     public static func ringAction(panelVisible: Bool, unobscured: Bool) -> RingAction {
         panelVisible && unobscured ? .hide : .show
+    }
+
+    // MARK: Self-heal (Roman, 2026-11-29: "Boss doesn't work")
+    // After a night of memory starvation the app kept running and took the ring click, but its panel
+    // never reached the screen again; only a relaunch brought it back. Boss now checks that the panel
+    // it just raised is really on screen and relaunches itself when it is not.
+
+    public static func isOnScreen(_ number: Int, list: [ScreenWindow]) -> Bool {
+        list.contains { $0.number == number }
+    }
+
+    public enum PanelHeal: Equatable, Sendable { case fine, relaunch, giveUp }
+
+    /// Shown → fine. Missing → relaunch, unless Boss already relaunched for this within `gap`:
+    /// a second relaunch would only loop, so say so instead.
+    public static func afterShow(onScreen: Bool, lastRelaunch: Date?, now: Date, gap: TimeInterval = 600) -> PanelHeal {
+        if onScreen { return .fine }
+        if let last = lastRelaunch, now.timeIntervalSince(last) >= 0, now.timeIntervalSince(last) < gap { return .giveUp }
+        return .relaunch
+    }
+
+    /// The relaunched instance opens its panel only when the relaunch was asked for just now
+    /// (a stale request, e.g. from before a reboot, is ignored).
+    public static func showAfterRelaunch(requestedAt: Date?, now: Date, window: TimeInterval = 60) -> Bool {
+        guard let r = requestedAt else { return false }
+        let age = now.timeIntervalSince(r)
+        return age >= 0 && age < window
     }
 }

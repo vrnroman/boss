@@ -1,5 +1,6 @@
 import Testing
 import CoreGraphics
+import Foundation
 @testable import BossCore
 
 struct WindowFrontTests {
@@ -43,5 +44,37 @@ struct WindowFrontTests {
         #expect(!WindowFront.isUnobscured(ours: [1], pid: me, list: [iterm]))
         #expect(WindowFront.ringAction(panelVisible: false, unobscured: false) == .show)
         #expect(WindowFront.ringAction(panelVisible: false, unobscured: true) == .show)
+    }
+
+    // MARK: Self-heal
+
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func panelOnScreenAfterShowIsFine() {
+        #expect(WindowFront.isOnScreen(1, list: [menuBar, panel, iterm]))
+        #expect(WindowFront.afterShow(onScreen: true, lastRelaunch: nil, now: t0) == .fine)
+        // A recent relaunch does not matter when the panel came up.
+        #expect(WindowFront.afterShow(onScreen: true, lastRelaunch: t0.addingTimeInterval(-5), now: t0) == .fine)
+    }
+
+    @Test func panelMissingAfterShowRelaunches() {
+        // The 2026-11-29 state: the window exists but the window server does not list it on screen.
+        #expect(!WindowFront.isOnScreen(1, list: [menuBar, iterm]))
+        #expect(WindowFront.afterShow(onScreen: false, lastRelaunch: nil, now: t0) == .relaunch)
+        #expect(WindowFront.afterShow(onScreen: false, lastRelaunch: t0.addingTimeInterval(-601), now: t0) == .relaunch)
+    }
+
+    @Test func aSecondFailureSoonAfterARelaunchGivesUpInsteadOfLooping() {
+        #expect(WindowFront.afterShow(onScreen: false, lastRelaunch: t0.addingTimeInterval(-30), now: t0) == .giveUp)
+        #expect(WindowFront.afterShow(onScreen: false, lastRelaunch: t0.addingTimeInterval(-599), now: t0) == .giveUp)
+        // A clock that went backwards does not block healing forever.
+        #expect(WindowFront.afterShow(onScreen: false, lastRelaunch: t0.addingTimeInterval(3600), now: t0) == .relaunch)
+    }
+
+    @Test func theRelaunchedAppOpensThePanelOnlyForAFreshRequest() {
+        #expect(WindowFront.showAfterRelaunch(requestedAt: t0.addingTimeInterval(-3), now: t0))
+        #expect(!WindowFront.showAfterRelaunch(requestedAt: nil, now: t0))
+        #expect(!WindowFront.showAfterRelaunch(requestedAt: t0.addingTimeInterval(-61), now: t0))
+        #expect(!WindowFront.showAfterRelaunch(requestedAt: t0.addingTimeInterval(10), now: t0))
     }
 }
