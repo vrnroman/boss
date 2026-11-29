@@ -132,7 +132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engine.panelExpanded = true
         let s = Self.expandedSize
         p.setFrame(NSRect(origin: initialOrigin(size: s), size: s), display: true)
-        if showAtLaunch { bringToFront(); engine.panelVisible = true } else { engine.panelVisible = false }
+        // A self-heal relaunch (the old instance's panel would not appear) reopens the panel it was asked for.
+        let d = UserDefaults.standard
+        let healed = telegramAllowed && WindowFront.showAfterRelaunch(requestedAt: d.object(forKey: Self.healShowKey) as? Date, now: Date())
+        d.removeObject(forKey: Self.healShowKey)
+        if showAtLaunch || healed { bringToFront(); engine.panelVisible = true } else { engine.panelVisible = false }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveTopRight(); self?.placeChat() }
         }
@@ -274,14 +278,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func bossUnobscured() -> Bool {
         var ours: Set<Int> = [panel.windowNumber]
         if let c = chatPanel, c.isVisible { ours.insert(c.windowNumber) }
+        return WindowFront.isUnobscured(ours: ours, pid: ProcessInfo.processInfo.processIdentifier, list: Self.screenWindows())
+    }
+
+    /// Every window on screen, front to back, as the window server lists them.
+    static func screenWindows() -> [ScreenWindow] {
         let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        let list = raw.compactMap { w -> ScreenWindow? in
+        return raw.compactMap { w -> ScreenWindow? in
             guard let pid = w[kCGWindowOwnerPID as String] as? Int32, let n = w[kCGWindowNumber as String] as? Int,
                   let layer = w[kCGWindowLayer as String] as? Int,
                   let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
             return ScreenWindow(pid: pid, number: n, layer: layer, bounds: r, alpha: w[kCGWindowAlpha as String] as? Double ?? 1)
         }
-        return WindowFront.isUnobscured(ours: ours, pid: ProcessInfo.processInfo.processIdentifier, list: list)
+    }
+
+    static let healAtKey = "panelSelfHealAt"
+    static let healShowKey = "panelShowAfterRelaunch"
+
+    /// Shortly after raising the panel, make sure it really reached the screen. If it did not (seen
+    /// 2026-11-29 after the Mac ran out of memory), relaunch Boss, which reopens the panel. Only the
+    /// real Boss does this: test and sandbox instances must never restart it.
+    func verifyPanelShown() {
+        guard telegramAllowed else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.engine.panelVisible, !Self.screenLocked() else { return }
+                let d = UserDefaults.standard
+                let onScreen = WindowFront.isOnScreen(self.panel.windowNumber, list: Self.screenWindows())
+                switch WindowFront.afterShow(onScreen: onScreen, lastRelaunch: d.object(forKey: Self.healAtKey) as? Date, now: Date()) {
+                case .fine: return
+                case .relaunch:
+                    NSLog("Boss: the panel did not reach the screen; relaunching")
+                    d.set(Date(), forKey: Self.healAtKey)
+                    d.set(Date(), forKey: Self.healShowKey)
+                    self.relaunchApp()
+                case .giveUp:
+                    NSLog("Boss: the panel did not reach the screen again after a relaunch")
+                    self.engine.addSystem("Boss's window would not open, even after restarting itself. Quit Boss and open it again, or restart the Mac.",
+                                          level: "warning", action: "relaunchApp", key: "panel-heal")
+                }
+            }
+        }
+    }
+
+    static func screenLocked() -> Bool {
+        let d = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (d?["CGSSessionScreenIsLocked"] as? Bool) == true || (d?["CGSSessionScreenIsLocked"] as? Int) == 1
     }
 
     /// Raise the panel (and the chat with it) above every other app, whether or not macOS lets Boss
@@ -292,6 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
         if let c = chatPanel, c.parent != nil, engine.chatSession != nil { c.orderFrontRegardless() }
+        verifyPanelShown()
     }
 
     // MARK: Status item
