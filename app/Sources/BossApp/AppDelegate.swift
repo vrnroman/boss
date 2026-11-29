@@ -295,12 +295,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let healAtKey = "panelSelfHealAt"
     static let healShowKey = "panelShowAfterRelaunch"
 
-    /// Shortly after raising the panel, make sure it really reached the screen. If it did not (seen
-    /// 2026-11-29 after the Mac ran out of memory), relaunch Boss, which reopens the panel. Only the
-    /// real Boss does this: test and sandbox instances must never restart it.
+    /// Seconds after raising the panel before checking it is on screen: long enough for a slow,
+    /// memory-starved Mac to draw it, so a late window is never mistaken for a missing one.
+    static let panelCheckDelay: TimeInterval = 3
+
+    /// A few seconds after raising the panel, make sure it really reached the screen. If it did not
+    /// (seen 2026-11-29 after the Mac ran out of memory), relaunch Boss, which reopens the panel. Only
+    /// the real Boss does this: test and sandbox instances must never restart it.
     func verifyPanelShown() {
         guard telegramAllowed else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.panelCheckDelay) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.engine.panelVisible, !Self.screenLocked() else { return }
                 let d = UserDefaults.standard
