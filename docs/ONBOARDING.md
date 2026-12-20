@@ -31,10 +31,10 @@ The main security properties are:
 
 1. **Intentional voice input.** The user presses the panel's Talk button, uses Left Option + Space,
    or optionally holds Right Option. Escape cancels an active recording.
-2. **Local audio capture.** After microphone permission has been granted, the audio engine remains
-   running to maintain a **300 ms in-memory pre-roll**, preventing clipped first words. It does not
-   continuously transcribe or continuously write microphone audio to disk. An active utterance is
-   currently capped at 180 seconds.
+2. **Local audio capture.** The microphone is open **only while a recording is open**: it starts
+   on Talk (or when Boss asks a question and listens for the answer) and closes when the recording
+   ends or is cancelled. Between recordings the audio engine is stopped, so macOS shows no
+   microphone indicator. An active utterance is currently capped at 180 seconds.
 3. **Save before processing.** On completion, Boss writes the utterance as a WAV file plus JSON
    metadata under `~/Boss/outbox/` before transcription. This supports retry after a failure.
 4. **Local transcription.** `whisper-server` transcribes the WAV on `127.0.0.1:8791`. An optional
@@ -90,7 +90,7 @@ recent reports/questions ──► synthesized Telegram audio after “radio me�
 
 | Permission | Requirement | Why Boss uses it | Behavior if denied / reviewer notes |
 | --- | --- | --- | --- |
-| **Microphone** | Required for voice operation | Captures Talk utterances and the 300 ms pre-roll | Voice capture cannot work without it. After approval, the audio engine runs while Boss.app is running; only the rolling pre-roll is kept outside an active recording. |
+| **Microphone** | Required for voice operation | Captures Talk utterances | Voice capture cannot work without it. The audio engine runs only while a recording is open; nothing is captured between recordings. |
 | **Speech Recognition** | Optional; live preview is enabled by default | Shows a partial, on-device transcript to preview the likely target session | Requested on the first recording with live preview enabled. Denying it disables only the preview. Recognition is explicitly constrained to on-device recognition and is skipped if unavailable. |
 | **Input Monitoring** | Optional | A listen-only `CGEventTap` detects Right Option and Escape for the alternative push-to-talk gesture | Boss attempts to register this hotkey at launch and may prompt. Deny it to use Left Option + Space or the Talk button; neither requires Input Monitoring or Accessibility. |
 | **Automation / Apple Events for iTerm2** | Optional | “Show session” selects the matching iTerm tab, or activates iTerm | Requested only when the AppleScript path is used. Dispatch and voice operation do not depend on it. |
@@ -299,7 +299,7 @@ sh install/uninstall.sh --purge
 The primary implementation evidence for this document is:
 
 - `app/scripts/build-app.sh:41-79` — bundle metadata, permission descriptions, entitlements, signing.
-- `app/Sources/BossApp/AudioCapture.swift:51-56,71-127` — continuous pre-roll engine and microphone permission.
+- `app/Sources/BossApp/AudioCapture.swift` (`AudioCapture`) — the microphone engine, open only while recording, and microphone permission.
 - `app/Sources/BossCore/Audio.swift:3-65` — 300 ms ring buffer and recording limit.
 - `app/Sources/BossApp/LivePreview.swift:5-49` — optional, explicitly on-device Speech Recognition.
 - `app/Sources/BossApp/Hotkey.swift:6-35` — listen-only Input Monitoring event tap.

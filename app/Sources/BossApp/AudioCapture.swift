@@ -1,8 +1,8 @@
 import AVFoundation
 import BossCore
 
-/// Audio-thread side: converts mic buffers to 16 kHz mono Int16, keeps the pre-roll,
-/// accumulates the active recording. Not main-actor bound (the tap runs on a realtime thread).
+/// Audio-thread side: converts mic buffers to 16 kHz mono Int16 and accumulates the active
+/// recording. The pre-roll only bridges an engine restart mid-recording; it is emptied when the mic closes. Not main-actor bound (the tap runs on a realtime thread).
 final class AudioPipe: @unchecked Sendable {
     private let lock = NSLock()
     private var preRoll = PreRollBuffer()
@@ -46,10 +46,12 @@ final class AudioPipe: @unchecked Sendable {
     func end() -> [Int16] { lock.lock(); defer { acc = nil; lock.unlock() }; return acc?.samples ?? [] }
     func discard() { lock.lock(); acc = nil; lock.unlock() }
     var level: Double { lock.lock(); defer { lock.unlock() }; return _level }
+    /// The mic closed: nothing heard before the next recording may leak into it.
+    func reset() { lock.lock(); acc = nil; preRoll.clear(); _level = 0; lock.unlock() }
 }
 
-/// Real microphone. The engine runs continuously once mic permission is granted, so the
-/// 300 ms pre-roll always holds the moments before Right Option goes down.
+/// Real microphone. The engine (and with it the macOS orange mic indicator) runs only while a
+/// recording is open: it starts on Talk and stops when the recording ends or is cancelled.
 @MainActor
 final class AudioCapture: Recorder {
     private let engine = AVAudioEngine()
@@ -68,15 +70,16 @@ final class AudioCapture: Recorder {
         }
     }
 
-    /// Start the always-on engine if we already have permission (never prompts).
+    /// Watches for device changes. Never opens the mic and never prompts.
     func prepare() {
-        if permission == "granted" { startEngine() }
         configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartEngine() }
         }
     }
 
+    /// A device change mid-recording: reopen on the new device and keep what was captured so far.
     private func restartEngine() {
+        guard running else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
@@ -108,13 +111,14 @@ final class AudioCapture: Recorder {
     func start() -> Bool {
         switch permission {
         case "granted":
+            pipe.reset()
             guard startEngine() else { return false }
             pipe.begin()
             return true
         case "undetermined":
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 Task { @MainActor in
-                    if granted { self.startEngine(); self.onPermissionGranted?() }
+                    if granted { self.onPermissionGranted?() }
                 }
             }
             return false
@@ -123,7 +127,17 @@ final class AudioCapture: Recorder {
         }
     }
 
-    func stop() -> [Int16] { pipe.end() }
-    func cancel() { pipe.discard() }
+    private func stopEngine() {
+        if running {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            running = false
+        }
+        pipe.reset()
+    }
+
+    func stop() -> [Int16] { let samples = pipe.end(); stopEngine(); return samples }
+    func cancel() { stopEngine() }
+    var isCapturing: Bool { running }
     var level: Double { running ? pipe.level : 0 }
 }

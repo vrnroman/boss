@@ -10,7 +10,7 @@ public enum KeyInput: Equatable, Sendable {
 
 /// What the detector decided.
 public enum GestureEvent: Equatable, Sendable {
-    /// Right Option went down: start buffering (pre-roll is kept), nothing is committed yet.
+    /// Right Option went down: the mic opens and buffering starts, nothing is committed yet.
     case armed
     /// The press has lasted the hold threshold: this is push-to-talk, recording is live.
     case talkStart

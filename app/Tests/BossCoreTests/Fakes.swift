@@ -81,9 +81,11 @@ final class FakeTranscriber: Transcriber, @unchecked Sendable {
     var starts = 0, stops = 0, cancels = 0
     var available = true
     var level: Double = 0
-    func start() -> Bool { guard available else { return false }; starts += 1; return true }
-    func stop() -> [Int16] { stops += 1; return samples }
-    func cancel() { cancels += 1 }
+    /// The mic is open between start and stop/cancel, like the real engine.
+    var open = false
+    func start() -> Bool { guard available else { return false }; starts += 1; open = true; return true }
+    func stop() -> [Int16] { stops += 1; open = false; return samples }
+    func cancel() { cancels += 1; open = false }
 }
 
 @MainActor

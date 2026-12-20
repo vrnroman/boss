@@ -1,5 +1,5 @@
 // Real acoustic E2E: speech is played out of the Mac's speakers and picked up by the real
-// microphone through the app's real capture path (AVAudioEngine, pre-roll, 16 kHz conversion),
+// microphone through the app's real capture path (AVAudioEngine opened on Talk, 16 kHz conversion),
 // then whisper, Boss and a real worker. Also the real 6 s answer window: Boss's question is spoken
 // by the app, then the answer is played into the room.
 // Needs microphone access for the app process; skips (does not fail) when it has none.
