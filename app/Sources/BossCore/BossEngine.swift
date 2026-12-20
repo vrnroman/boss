@@ -24,14 +24,15 @@ public enum SoundCue: String, Sendable, CaseIterable {
     func stop()
 }
 
-/// Microphone side (real: AVAudioEngine with pre-roll; tests: canned samples).
+/// Microphone side (real: AVAudioEngine, open only between start and stop/cancel; tests: canned samples).
 @MainActor public protocol Recorder: AnyObject {
     /// "granted" | "denied" | "undetermined"
     var permission: String { get }
-    /// Begin a recording that includes the pre-roll. Returns false if the mic is unavailable.
+    /// Open the mic and begin a recording. Returns false if the mic is unavailable.
     func start() -> Bool
-    /// End the recording; returns 16 kHz mono samples.
+    /// End the recording and close the mic; returns 16 kHz mono samples.
     func stop() -> [Int16]
+    /// Drop the recording and close the mic.
     func cancel()
     /// Current input level 0…1 (meter scale).
     var level: Double { get }
@@ -288,8 +289,8 @@ public final class BossEngine {
 
     func send(_ finished: (Recording, [Int16])?) async -> String? {
         guard let (r, captured) = finished else { return nil }
-        // An answer window starts right after Boss spoke: its pre-roll holds the tail of Boss's own
-        // voice (an echo heard as speech in a real run), so it is dropped.
+        // An answer window starts right after Boss spoke: its first 300 ms hold the tail of Boss's own
+        // voice (an echo heard as speech in a real run), so they are dropped.
         let samples = r.source == .answerWindow ? Array(captured.dropFirst(PreRollBuffer.defaultSamples)) : captured
         let verdict = r.source == .answerWindow ? deps.gate.evaluateUnprompted(samples: samples) : deps.gate.evaluate(samples: samples)
         if r.source == .answerWindow {

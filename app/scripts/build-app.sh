@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 APP_DIR="$(pwd)"
 OUT="$APP_DIR/build/Boss.app"
 SOUNDS="$APP_DIR/Resources/sounds"
+. "$(pwd)/scripts/sdk.sh"
 
 swift build -c release --product Boss
 BIN="$(swift build -c release --show-bin-path)/Boss"

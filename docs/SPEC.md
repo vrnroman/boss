@@ -266,7 +266,7 @@ Both directions run on the Mac, so audio never leaves it and nothing depends on 
 **Capture**
 
 - `AVAudioEngine`, 16 kHz mono, from the system default input or a pinned device (AirPods, a USB mic, later the stick).
-- A 300 ms pre-roll buffer so the first word is never clipped.
+- The microphone is open only while a recording is open (Talk, or the answer window after a question); the engine stops in between, so macOS shows no mic indicator when Boss is idle. Speak after the start chime.
 - Every recording is written to `~/Boss/outbox/<id>.wav` before transcription.
 - Caps: hands-free 15 minutes, feedback 30 minutes, both configurable, with a warning sound one minute before.
 
